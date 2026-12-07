@@ -339,13 +339,28 @@ load_existing_env() {
   done < "$env_file"
 }
 
+read_tty() {
+  local __out=""
+  if [ ! -t 0 ] && [ -r /dev/tty ] && [ -z "${NIM_BRIDGE_PIPE_STDIN:-}" ]; then
+    IFS= read -r __out </dev/tty || true
+  else
+    __out="$(read_tty)"
+  fi
+  printf '%s' "$__out" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
 read_masked_key() {
   local prompt_text="$1"
   local val=""
   local ch=""
+  if [ ! -t 0 ] && [ -r /dev/tty ] && [ -z "${NIM_BRIDGE_PIPE_STDIN:-}" ]; then
+    exec 3</dev/tty
+  else
+    exec 3<&0
+  fi
   [ -t 2 ] && printf '\033[?2004l' >&2
   printf '%s: ' "$prompt_text" >&2
-  while IFS= read -r -s -n 1 ch; do
+  while IFS= read -r -s -n 1 ch <&3; do
     if [ -z "$ch" ]; then
       break
     fi
@@ -359,6 +374,7 @@ read_masked_key() {
       printf '*' >&2
     fi
   done
+  exec 3<&-
   echo "" >&2
   printf '%s' "$val" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
 }
@@ -465,7 +481,7 @@ prompt_nvidia_key() {
       echo "Saved NVIDIA NIM key detected (...$tail4)."
       printf 'Press [Enter] to keep saved key, [C] to enter a new key, or [O] to open %s: ' "$key_url"
       local act=""
-      IFS= read -r act || true
+      act="$(read_tty)"
       act="$(printf '%s' "$act" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
       if [ -z "$act" ]; then
         CFG_NVIDIA_API_KEY="$cur_nim"
@@ -473,14 +489,14 @@ prompt_nvidia_key() {
         open_browser_url "$key_url"
         echo "Opened $key_url in your browser. Copy your 'nvapi-...' key once generated."
         printf "Press [Enter] after copying your key (or type 'skip' to cancel): "
-        IFS= read -r _ || true
+        read_tty >/dev/null
         local clip_key=""
         clip_key="$(try_get_clipboard_nim_key)"
         if [ -n "$clip_key" ]; then
           local ctail="${clip_key:$((${#clip_key} - 4)):4}"
           printf "Detected 'nvapi-...%s' in clipboard! Use this key? [Y/n]: " "$ctail"
           local use_clip=""
-          IFS= read -r use_clip || true
+          use_clip="$(read_tty)"
           if [ -z "$use_clip" ] || printf '%s' "$use_clip" | grep -qiE '^y'; then
             CFG_NVIDIA_API_KEY="$clip_key"
           else
@@ -507,7 +523,7 @@ prompt_nvidia_key() {
       echo "    [S] Skip for now (Offline Pre-Setup Mode - no live AI Advisor)"
       printf 'Choose [P / O / S] [P]: '
       local mode=""
-      IFS= read -r mode || true
+      mode="$(read_tty)"
       mode="$(printf '%s' "$mode" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 
       if printf '%s' "$mode" | grep -qiE '^s$'; then
@@ -523,7 +539,7 @@ prompt_nvidia_key() {
         echo "  2. Click 'Generate API Key' and copy the 'nvapi-...' token."
         printf "  3. Press [Enter] once copied (or type 'S' to skip to offline mode): "
         local wait_ans=""
-        IFS= read -r wait_ans || true
+        wait_ans="$(read_tty)"
         if printf '%s' "$wait_ans" | grep -qiE '^[[:space:]]*s[[:space:]]*$'; then
           warn "Skipping API key for now (Offline Mode). Get one anytime at $key_url"
           CFG_NVIDIA_API_KEY=""
@@ -535,7 +551,7 @@ prompt_nvidia_key() {
           local ctail="${clip_key:$((${#clip_key} - 4)):4}"
           printf "Detected 'nvapi-...%s' in clipboard! Use this key? [Y/n]: " "$ctail"
           local use_clip=""
-          IFS= read -r use_clip || true
+          use_clip="$(read_tty)"
           if [ -z "$use_clip" ] || printf '%s' "$use_clip" | grep -qiE '^y'; then
             CFG_NVIDIA_API_KEY="$clip_key"
           else
@@ -556,7 +572,7 @@ prompt_nvidia_key() {
           local ctail="${clip_key:$((${#clip_key} - 4)):4}"
           printf "Found 'nvapi-...%s' in your clipboard. Use it? [Y/n]: " "$ctail"
           local use_clip=""
-          IFS= read -r use_clip || true
+          use_clip="$(read_tty)"
           if [ -z "$use_clip" ] || printf '%s' "$use_clip" | grep -qiE '^y'; then
             CFG_NVIDIA_API_KEY="$clip_key"
           else
@@ -590,7 +606,7 @@ prompt_nvidia_key() {
     warn "Could not verify key against NVIDIA NIM ($err_msg)."
     printf 'Try entering a different key [R], keep anyway & use offline list [K], or open keys page [O]? [R]: '
     local retry=""
-    IFS= read -r retry || true
+    retry="$(read_tty)"
     retry="$(printf '%s' "$retry" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if printf '%s' "$retry" | grep -qiE '^k$'; then
       return 0
@@ -678,7 +694,7 @@ show_advisor_examples() {
   say_gray "-------------------------------------------------------" >&2
   printf 'Pick an example profile [A / B / C / D], or describe what you want to build in plain English: ' >&2
   local pick=""
-  IFS= read -r pick || true
+  pick="$(read_tty)"
   pick="$(printf '%s' "$pick" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   case "$pick" in
     a|A) echo "Pure Software Engineering in Claude Code CLI (multi-file coding, refactoring, git & terminal tools), with automatic vision supplement if I paste screenshots" ;;
@@ -828,7 +844,7 @@ select_manual_tiers_from_catalog() {
     echo ""
     printf 'Select model for %s [%s]: ' "$tdesc" "$tdef"
     local choice=""
-    IFS= read -r choice || true
+    choice="$(read_tty)"
     choice="$(printf '%s' "$choice" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 
     local picked=""
@@ -883,7 +899,7 @@ prompt_model_tiers() {
   echo "  [Q] Quick Recommended Defaults (1-keypress setup)"
   printf 'Choose [G / M / Q] [G]: '
   local setup_mode=""
-  IFS= read -r setup_mode || true
+  setup_mode="$(read_tty)"
   setup_mode="$(printf '%s' "$setup_mode" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 
   if printf '%s' "$setup_mode" | grep -qiE '^q$'; then
@@ -911,7 +927,7 @@ prompt_model_tiers() {
   echo "   [?] I don't know - give me concrete examples & help me choose!"
   printf 'Your choice [1,2 / all / ?]: '
   local goal_input=""
-  IFS= read -r goal_input || true
+  goal_input="$(read_tty)"
   goal_input="$(printf '%s' "$goal_input" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
 
   local goals_summary=""
@@ -939,7 +955,7 @@ prompt_model_tiers() {
   echo "   [3] Maximum speed & snappy low-latency responses"
   printf 'Your choice [1 / 2 / 3] [1]: '
   local speed_choice=""
-  IFS= read -r speed_choice || true
+  speed_choice="$(read_tty)"
   speed_choice="$(printf '%s' "$speed_choice" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   local speed_summary="Balanced daily speed with heavy Opus planner"
   case "$speed_choice" in
@@ -978,7 +994,7 @@ prompt_model_tiers() {
     echo ""
     printf 'Press [Enter] to accept, [C] to customize from full list, or [A] to ask the Advisor a question: '
     local confirm=""
-    IFS= read -r confirm || true
+    confirm="$(read_tty)"
     confirm="$(printf '%s' "$confirm" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
     if [ -z "$confirm" ] || printf '%s' "$confirm" | grep -qiE '^y$'; then
       CFG_STUDIO_OPUS_MODEL="$def_opus"
@@ -991,7 +1007,7 @@ prompt_model_tiers() {
     elif printf '%s' "$confirm" | grep -qiE '^a$'; then
       printf "Ask the NIM Advisor anything (e.g. 'Which model is best for UI screenshots?'): "
       local q=""
-      IFS= read -r q || true
+      q="$(read_tty)"
       q="$(printf '%s' "$q" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
       [ -n "$q" ] && ask_nim_advisor_question "$CFG_NVIDIA_API_KEY" "$q"
     else
@@ -1164,10 +1180,6 @@ run_smoke_test() {
 }
 
 # --- Main ---
-if [ ! -t 0 ] && [ -r /dev/tty ] && [ -z "${NIM_BRIDGE_PIPE_STDIN:-}" ]; then
-  exec </dev/tty
-fi
-
 show_welcome_banner
 NODE_BIN="$(ensure_node_installed)"
 CLAUDE_BIN="$(ensure_claude_installed)"
