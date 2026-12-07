@@ -26,7 +26,18 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+      cat <<'HELP_EOF'
+Universal Claude Code & OpenAI Bridge Installer (NVIDIA NIM Edition v3)
+Platform: Linux
+
+Usage:
+  ./setup_universal_nim_bridge_linux.sh [--no-test] [--models]
+
+Options:
+  --no-test   Skip the live smoke test after setup.
+  --models    Only re-run the Guided AI Advisor / model selector and restart the bridge.
+  -h, --help  Show this help message.
+HELP_EOF
       exit 0
       ;;
     *)
@@ -1149,6 +1160,10 @@ run_smoke_test() {
 }
 
 # --- Main ---
+if [ ! -t 0 ] && [ -r /dev/tty ] && [ -z "${NIM_BRIDGE_PIPE_STDIN:-}" ]; then
+  exec </dev/tty
+fi
+
 show_welcome_banner
 NODE_BIN="$(ensure_node_installed)"
 CLAUDE_BIN="$(ensure_claude_installed)"
