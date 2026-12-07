@@ -355,7 +355,7 @@ read_tty() {
   if [ ! -t 0 ] && [ -r /dev/tty ] && [ -z "${NIM_BRIDGE_PIPE_STDIN:-}" ]; then
     IFS= read -r __out </dev/tty || true
   else
-    __out="$(read_tty)"
+    IFS= read -r __out || true
   fi
   printf '%s' "$__out" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
 }
@@ -390,10 +390,14 @@ read_masked_key() {
   printf '%s' "$val" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
 }
 
+LAST_KEY_ERR=""
+
 test_nvidia_api_key() {
   local nvidia_key="$1"
+  LAST_KEY_ERR=""
   if [ -z "$nvidia_key" ]; then
-    echo "Empty key"
+    LAST_KEY_ERR="Empty key"
+    KEY_VERIFIED_LIVE=0
     return 1
   fi
   local out_err=""
@@ -425,7 +429,7 @@ test_nvidia_api_key() {
     return 0
   else
     KEY_VERIFIED_LIVE=0
-    echo "$out_err"
+    LAST_KEY_ERR="$out_err"
     return 1
   fi
 }
@@ -606,15 +610,14 @@ prompt_nvidia_key() {
     fi
 
     echo "[*] Verifying API key & fetching live catalog from NVIDIA NIM..."
-    local err_msg=""
-    if err_msg="$(test_nvidia_api_key "$CFG_NVIDIA_API_KEY")"; then
+    if test_nvidia_api_key "$CFG_NVIDIA_API_KEY"; then
       local live_count
       live_count="$(wc -l < "$CACHED_LIVE_IDS_FILE" | tr -d ' ')"
       say_green "[ok] Connected to NVIDIA NIM! Unlocked $live_count live catalog models."
       return 0
     fi
 
-    warn "Could not verify key against NVIDIA NIM ($err_msg)."
+    warn "Could not verify key against NVIDIA NIM ($LAST_KEY_ERR)."
     printf 'Try entering a different key [R], keep anyway & use offline list [K], or open keys page [O]? [R]: '
     local retry=""
     retry="$(read_tty)"
