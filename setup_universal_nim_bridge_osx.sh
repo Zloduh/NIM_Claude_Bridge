@@ -342,10 +342,25 @@ load_existing_env() {
 read_masked_key() {
   local prompt_text="$1"
   local val=""
+  local ch=""
+  [ -t 2 ] && printf '\033[?2004l' >&2
   printf '%s: ' "$prompt_text" >&2
-  IFS= read -r -s val || true
+  while IFS= read -r -s -n 1 ch; do
+    if [ -z "$ch" ]; then
+      break
+    fi
+    if [ "$ch" = $'\x7f' ] || [ "$ch" = $'\b' ]; then
+      if [ -n "$val" ]; then
+        val="${val%?}"
+        printf '\b \b' >&2
+      fi
+    else
+      val="${val}${ch}"
+      printf '*' >&2
+    fi
+  done
   echo "" >&2
-  printf '%s' "$val" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+  printf '%s' "$val" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
 }
 
 test_nvidia_api_key() {
